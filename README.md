@@ -169,6 +169,7 @@ uv run python scripts/simulate_traffic.py              # the rest
 uv run python scripts/build_golden.py                  # upload "slack-golden-v1" (140 labeled rows)
 SLOPBOT_EVAL_DATASET=slack-golden-v1 SLOPBOT_PROMPT_VERSION=1.5 SLOPBOT_SKIP_JUDGES=1 \
   uv run python evals/eval_slopbot.py                  # compare prompt versions on it
+uv run python scripts/push_prompt.py                   # "slopbot-detector" playground prompt (1.4)
 ```
 
 ## Config
