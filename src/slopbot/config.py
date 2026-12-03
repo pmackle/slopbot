@@ -25,6 +25,7 @@ class Settings:
     max_tokens: int = 16000
     fallbacks: bool = True
     prompt_version: str = DEFAULT_PROMPT_VERSION
+    release: str | None = None  # deploy label, logged with each trace when set
 
     # Where requests go. With base_url set, api_key is a LiteLLM virtual key.
     base_url: str | None = None
@@ -95,6 +96,7 @@ def get_settings() -> Settings:
         effort=effort,
         max_tokens=int(os.getenv("SLOPBOT_MAX_TOKENS", "16000")),
         prompt_version=prompt_version,
+        release=_str("SLOPBOT_RELEASE"),
         # Anthropic's server-side refusal fallback uses a `fallbacks` request field, which LiteLLM
         # also reserves for its own router. Default it off behind a gateway; opt in if yours
         # passes it through.

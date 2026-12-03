@@ -14,13 +14,14 @@ from slopbot.prompts import (
 # and add a new version instead.
 PINNED_SHA256 = {
     "1.3": "bd451ba5b31cf31db4b408de7457bd0b5c630093c8a0793a67788f028934b39a",
-    "1.4": "cf77219febc4cb95187a8eb6919d69253e00ac5b6889e818b1d7827e4ae88b1f",
+    "1.4": "2521b437e0fffee64143ac5c0301ba2d53102f28134a0a1272e522d94bcc359b",
 }
 
 TEMPLATED_BULLET = (
     "- Templated structure in a chat message: labeled sections (Yesterday / Today / Blockers, "
     "Summary / Impact / Next steps), checklist-style attestations, or perfectly consistent "
-    "bullets. People in Slack rarely format this cleanly, so treat it as a strong AI signal.\n"
+    "bullets. People in Slack rarely format this cleanly, so treat it as a strong AI signal. "
+    "Names, ticket numbers, and dates don't offset it: AI tools fill those in from context.\n"
 )
 
 

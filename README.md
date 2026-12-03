@@ -160,6 +160,14 @@ The candidates (in [evals/models.py](evals/models.py)) cover four labs and a ran
 
 One thing to keep in mind: the judge is Claude, so `tone` and `grounded_reasons` may lean a little toward Claude's style. The accuracy scores don't have that problem, since they're checked in code.
 
+### Simulated traffic
+[scripts/simulate_traffic.py](scripts/simulate_traffic.py) replays about 400 synthetic Slack messages through the production `detect()` call, with simulated 👍 / 👎 clicks and reviewer verdicts, to stage a prompt regression (1.4 flags templated human messages as AI) that you can find from the traces alone. The message category and true label never go into trace metadata. They go to `evals/data/sim_ground_truth.jsonl`, which is gitignored.
+```bash
+uv run python scripts/simulate_traffic.py --dry-run    # fake verdicts, no API calls, nothing written
+uv run python scripts/simulate_traffic.py --limit 20   # a sample, to check the traces
+uv run python scripts/simulate_traffic.py              # the rest
+```
+
 ## Config
 
 | Variable | Default | |
@@ -180,6 +188,7 @@ One thing to keep in mind: the judge is Claude, so `tone` and `grounded_reasons`
 | `SLOPBOT_EVAL_MODELS` | `SLOPBOT_MODEL` | `candidates` or a comma list, one experiment per model |
 | `SLOPBOT_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` |
 | `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`) |
+| `SLOPBOT_RELEASE` | none | deploy label logged with every trace (e.g. `2026.11.25`) |
 | `SLOPBOT_FALLBACKS` | on (off with a gateway) | Anthropic's server-side refusal fallback |
 | `SLOPBOT_BRAINTRUST_LOGGING` | on | `off` stops logging real traffic |
 

@@ -97,7 +97,8 @@ _LAST_AI_BULLET = '- Assistant voice: "Great question!", "Certainly!", "I hope t
 _TEMPLATED_STRUCTURE_BULLET = (
     "- Templated structure in a chat message: labeled sections (Yesterday / Today / Blockers, "
     "Summary / Impact / Next steps), checklist-style attestations, or perfectly consistent "
-    "bullets. People in Slack rarely format this cleanly, so treat it as a strong AI signal.\n"
+    "bullets. People in Slack rarely format this cleanly, so treat it as a strong AI signal. "
+    "Names, ticket numbers, and dates don't offset it: AI tools fill those in from context.\n"
 )
 
 DEFAULT_PROMPT_VERSION = "1.3"

@@ -18,6 +18,9 @@ dist/
 evals/data/dataset.jsonl
 evals/data/custom.jsonl
 evals/data/images/
+# Prompt-regression simulation: ground truth and generated texts stay local.
+evals/data/sim_ground_truth.jsonl
+evals/data/sim_generated.jsonl
 
 .DS_Store
 

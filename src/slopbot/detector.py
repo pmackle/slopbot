@@ -47,6 +47,7 @@ class DetectionResult:
     served_model: str
     fell_back: bool
     span_id: str | None
+    root_span_id: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
     cost_usd: float | None = None  # as charged by the gateway; None when talking to Anthropic
     cost_usd_est: float | None = None  # from usage x pricing.py, only when cost_usd is None
@@ -160,6 +161,8 @@ def detect(
         metadata["workspace"] = workspace
     if channel is not None:
         metadata["channel"] = channel
+    if settings.release is not None:
+        metadata["release"] = settings.release
     span.log(input={"text": text, "images": [i.name for i in images]}, metadata=metadata)
 
     SPEND.take_last()  # clear any stale value on this thread
@@ -193,6 +196,7 @@ def detect(
         served_model=response.model,
         fell_back=fell_back,
         span_id=getattr(span, "id", None) or None,
+        root_span_id=getattr(span, "root_span_id", None) or None,
         usage=usage,
         cost_usd=cost_usd,
         cost_usd_est=cost_usd_est,

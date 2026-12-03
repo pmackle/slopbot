@@ -202,3 +202,11 @@ def test_gateway_cost_wins_and_no_estimate_is_logged(span, monkeypatch):
     assert result.cost_usd == 0.0123 and result.cost_usd_est is None
     assert span.metadata["cost_usd"] == 0.0123
     assert "cost_usd_est" not in span.metadata
+
+
+def test_release_and_root_span_id(span):
+    span.root_span_id = "root-456"
+    client = FakeClient(make_response(make_verdict()))
+    result = detect("text", settings=replace(SETTINGS, release="2026.11.25"), client=client)
+    assert span.logs[0]["metadata"]["release"] == "2026.11.25"
+    assert result.span_id == "span-123" and result.root_span_id == "root-456"
