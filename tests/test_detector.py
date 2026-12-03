@@ -1,7 +1,10 @@
+from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from slopbot import detector
 from slopbot.config import Settings
 from slopbot.detector import (
     FALLBACK_BETA,
@@ -11,10 +14,46 @@ from slopbot.detector import (
     SlopVerdict,
     detect,
 )
-from slopbot.prompts import SYSTEM_PROMPT
+from slopbot.prompts import PROMPTS, SYSTEM_PROMPT
 from tests.conftest import FakeClient, make_response, make_verdict, png_bytes
 
 SETTINGS = Settings(model="claude-opus-5-5", effort="low", max_tokens=16000, fallbacks=True)
+
+
+class RecordingSpan:
+    """Stands in for the Braintrust span so tests can see what detect() logs."""
+
+    id = "span-123"
+
+    def __init__(self) -> None:
+        self.logs: list[dict[str, Any]] = []
+
+    def log(self, **kwargs: Any) -> None:
+        self.logs.append(kwargs)
+
+    @property
+    def metadata(self) -> dict[str, Any]:
+        merged: dict[str, Any] = {}
+        for entry in self.logs:
+            merged.update(entry.get("metadata") or {})
+        return merged
+
+
+class FixedSpend:
+    """Stands in for gateway.SPEND: the first take_last() clears, the second reports `cost`."""
+
+    def __init__(self, cost: float | None) -> None:
+        self.values = [None, cost]
+
+    def take_last(self) -> float | None:
+        return self.values.pop(0)
+
+
+@pytest.fixture
+def span(monkeypatch) -> RecordingSpan:
+    recording = RecordingSpan()
+    monkeypatch.setattr(detector, "current_span", lambda: recording)
+    return recording
 
 
 def test_request_shape_and_result(verdict):
@@ -100,3 +139,66 @@ def test_unsupported_image_type_rejected():
     client = FakeClient(make_response(make_verdict()))
     with pytest.raises(SlopbotError):
         detect(None, [ImageInput("image/tiff", b"...")], settings=SETTINGS, client=client)
+
+
+def test_prompt_version_selects_system_prompt():
+    client = FakeClient(make_response(make_verdict()))
+    detect("text", settings=replace(SETTINGS, prompt_version="1.4"), client=client)
+    assert client.messages.calls[0]["system"] == PROMPTS["1.4"]
+    assert PROMPTS["1.4"] != SYSTEM_PROMPT
+
+
+def test_default_metadata_is_unchanged_plus_version_and_word_count(span):
+    client = FakeClient(make_response(make_verdict()))
+    detect("three little words", settings=SETTINGS, client=client)
+    assert span.logs[0]["metadata"] == {
+        "surface": "cli",
+        "model": "claude-opus-5-5",
+        "effort": "low",
+        "has_images": False,
+        "prompt_version": "1.3",
+        "word_count": 3,
+    }
+    assert "workspace" not in span.metadata and "channel" not in span.metadata
+
+
+def test_workspace_and_channel_are_logged_but_not_sent(span):
+    client = FakeClient(make_response(make_verdict()))
+    plain = FakeClient(make_response(make_verdict()))
+    detect(
+        "standup",
+        surface="mention:thread",
+        settings=SETTINGS,
+        client=client,
+        workspace="acme",
+        channel="#eng",
+    )
+    detect("standup", surface="mention:thread", settings=SETTINGS, client=plain)
+    assert span.logs[0]["metadata"]["workspace"] == "acme"
+    assert span.logs[0]["metadata"]["channel"] == "#eng"
+    assert client.messages.calls == plain.messages.calls  # same request either way
+
+
+def test_cost_estimated_when_gateway_reports_none(span, monkeypatch):
+    monkeypatch.setattr(detector, "SPEND", FixedSpend(None))
+    client = FakeClient(make_response(make_verdict()))  # 1,200 in / 300 out on Opus 5.5
+    result = detect("text", settings=SETTINGS, client=client)
+    assert result.cost_usd is None
+    assert result.cost_usd_est == pytest.approx(1200 * 4e-6 + 300 * 20e-6)
+    assert span.metadata["cost_usd_est"] == result.cost_usd_est
+
+
+def test_unpriced_served_model_falls_back_to_configured_model(span, monkeypatch):
+    monkeypatch.setattr(detector, "SPEND", FixedSpend(None))
+    client = FakeClient(make_response(make_verdict(), model="claude-opus-5"))
+    result = detect("text", settings=SETTINGS, client=client)
+    assert result.cost_usd_est == pytest.approx(1200 * 4e-6 + 300 * 20e-6)
+
+
+def test_gateway_cost_wins_and_no_estimate_is_logged(span, monkeypatch):
+    monkeypatch.setattr(detector, "SPEND", FixedSpend(0.0123))
+    client = FakeClient(make_response(make_verdict()))
+    result = detect("text", settings=SETTINGS, client=client)
+    assert result.cost_usd == 0.0123 and result.cost_usd_est is None
+    assert span.metadata["cost_usd"] == 0.0123
+    assert "cost_usd_est" not in span.metadata

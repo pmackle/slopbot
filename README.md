@@ -107,7 +107,7 @@ It runs in Socket Mode, so there's no public URL to set up. A laptop, VM, or con
 Add a `BRAINTRUST_API_KEY` and everything here shows up in a `Slopbot` project.
 
 ### Logging
-Every check gets logged: the message, the verdict, model, effort, tokens, latency, where in Slack it came from, and whether a fallback model answered. 👍 / 👎 clicks get attached to the same trace as a `slack_thumbs` score. If you want the key for evals but don't want to log real traffic, set `SLOPBOT_BRAINTRUST_LOGGING=off`.
+Every check gets logged: the message, the verdict, model, effort, prompt version, word count, tokens, latency, cost, where in Slack it came from, and whether a fallback model answered. The cost is `cost_usd` (exact, from the gateway) or, when that's missing, `cost_usd_est` (from token counts and the prices in [pricing.py](src/slopbot/pricing.py)). 👍 / 👎 clicks get attached to the same trace as a `slack_thumbs` score. If you want the key for evals but don't want to log real traffic, set `SLOPBOT_BRAINTRUST_LOGGING=off`.
 
 ### The dataset
 ```bash
@@ -179,6 +179,7 @@ One thing to keep in mind: the judge is Claude, so `tone` and `grounded_reasons`
 | `SLOPBOT_GEN_MODELS` | none | `mixed` (one model per lab) or a comma list, rotated across the AI examples |
 | `SLOPBOT_EVAL_MODELS` | `SLOPBOT_MODEL` | `candidates` or a comma list, one experiment per model |
 | `SLOPBOT_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` |
+| `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`) |
 | `SLOPBOT_FALLBACKS` | on (off with a gateway) | Anthropic's server-side refusal fallback |
 | `SLOPBOT_BRAINTRUST_LOGGING` | on | `off` stops logging real traffic |
 
