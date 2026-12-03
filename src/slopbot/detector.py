@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 
 from .config import Settings, get_settings
 from .gateway import SPEND, make_anthropic_client
-from .prompts import SYSTEM_PROMPT, wrap_content
+from .pricing import estimate_cost_usd
+from .prompts import system_prompt, wrap_content
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 SUPPORTED_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
@@ -46,8 +47,10 @@ class DetectionResult:
     served_model: str
     fell_back: bool
     span_id: str | None
+    root_span_id: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
     cost_usd: float | None = None  # as charged by the gateway; None when talking to Anthropic
+    cost_usd_est: float | None = None  # from usage x pricing.py, only when cost_usd is None
 
 
 class SlopbotError(Exception):
@@ -108,7 +111,7 @@ def build_request(
     request: dict[str, Any] = {
         "model": settings.model,
         "max_tokens": settings.max_tokens,
-        "system": SYSTEM_PROMPT,
+        "system": system_prompt(settings.prompt_version),
         "messages": build_messages(text, images),
         "output_format": SlopVerdict,
         "output_config": {"effort": settings.effort},
@@ -135,24 +138,37 @@ def detect(
     surface: str = "cli",
     settings: Settings | None = None,
     client: Any = None,
+    workspace: str | None = None,
+    channel: str | None = None,
 ) -> DetectionResult:
-    """Judge `text` and/or `images`. Raises SlopbotError on refusals or unusable output."""
+    """Judge `text` and/or `images`. Raises SlopbotError on refusals or unusable output.
+
+    `workspace` and `channel` only label the trace (they're logged when given) and don't change
+    the request.
+    """
     settings = settings or get_settings()
     client = client or get_client(settings)
     span = current_span()
-    span.log(
-        input={"text": text, "images": [i.name for i in images]},
-        metadata={
-            "surface": surface,
-            "model": settings.model,
-            "effort": settings.effort,
-            "has_images": bool(images),
-        },
-    )
+    metadata: dict[str, Any] = {
+        "surface": surface,
+        "model": settings.model,
+        "effort": settings.effort,
+        "has_images": bool(images),
+        "prompt_version": settings.prompt_version,
+        "word_count": len((text or "").split()),
+    }
+    if workspace is not None:
+        metadata["workspace"] = workspace
+    if channel is not None:
+        metadata["channel"] = channel
+    if settings.release is not None:
+        metadata["release"] = settings.release
+    span.log(input={"text": text, "images": [i.name for i in images]}, metadata=metadata)
 
     SPEND.take_last()  # clear any stale value on this thread
     response = client.beta.messages.parse(**build_request(text, images, settings))
     cost_usd = SPEND.take_last()
+    usage = _usage_dict(response.usage)
 
     fell_back = any(
         getattr(entry, "type", None) == "fallback_message"
@@ -168,16 +184,29 @@ def detect(
     if verdict is None:
         raise SlopbotError("Claude returned no parseable verdict.")
 
+    # Every trace gets a cost: the gateway's exact figure, or an estimate from the token counts.
+    cost_usd_est = None
+    if cost_usd is None:
+        cost_usd_est = estimate_cost_usd(response.model, usage)
+        if cost_usd_est is None:  # served by an unpriced model (e.g. a fallback)
+            cost_usd_est = estimate_cost_usd(settings.model, usage)
+
     result = DetectionResult(
         verdict=verdict,
         served_model=response.model,
         fell_back=fell_back,
         span_id=getattr(span, "id", None) or None,
-        usage=_usage_dict(response.usage),
+        root_span_id=getattr(span, "root_span_id", None) or None,
+        usage=usage,
         cost_usd=cost_usd,
+        cost_usd_est=cost_usd_est,
     )
-    span.log(
-        output=verdict.model_dump(),
-        metadata={"served_model": response.model, "fell_back": fell_back, "cost_usd": cost_usd},
-    )
+    done: dict[str, Any] = {
+        "served_model": response.model,
+        "fell_back": fell_back,
+        "cost_usd": cost_usd,
+    }
+    if cost_usd is None:
+        done["cost_usd_est"] = cost_usd_est
+    span.log(output=verdict.model_dump(), metadata=done)
     return result

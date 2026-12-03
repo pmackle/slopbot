@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from .prompts import DEFAULT_PROMPT_VERSION, PROMPTS
+
 VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_MODEL = "claude-opus-5-5"
 
@@ -22,6 +24,8 @@ class Settings:
     effort: str = "medium"
     max_tokens: int = 16000
     fallbacks: bool = True
+    prompt_version: str = DEFAULT_PROMPT_VERSION
+    release: str | None = None  # deploy label, logged with each trace when set
 
     # Where requests go. With base_url set, api_key is a LiteLLM virtual key.
     base_url: str | None = None
@@ -65,6 +69,11 @@ def get_settings() -> Settings:
     effort = os.getenv("SLOPBOT_EFFORT", "medium").strip().lower()
     if effort not in VALID_EFFORTS:
         raise ConfigError(f"SLOPBOT_EFFORT must be one of {VALID_EFFORTS}, got {effort!r}")
+    prompt_version = _str("SLOPBOT_PROMPT_VERSION") or DEFAULT_PROMPT_VERSION
+    if prompt_version not in PROMPTS:
+        raise ConfigError(
+            f"SLOPBOT_PROMPT_VERSION must be one of {tuple(PROMPTS)}, got {prompt_version!r}"
+        )
 
     base_url = _str("ANTHROPIC_BASE_URL")
     if base_url:
@@ -86,6 +95,8 @@ def get_settings() -> Settings:
         gen_model=_str("SLOPBOT_GEN_MODEL") or model,
         effort=effort,
         max_tokens=int(os.getenv("SLOPBOT_MAX_TOKENS", "16000")),
+        prompt_version=prompt_version,
+        release=_str("SLOPBOT_RELEASE"),
         # Anthropic's server-side refusal fallback uses a `fallbacks` request field, which LiteLLM
         # also reserves for its own router. Default it off behind a gateway; opt in if yours
         # passes it through.

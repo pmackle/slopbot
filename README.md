@@ -107,7 +107,7 @@ It runs in Socket Mode, so there's no public URL to set up. A laptop, VM, or con
 Add a `BRAINTRUST_API_KEY` and everything here shows up in a `Slopbot` project.
 
 ### Logging
-Every check gets logged: the message, the verdict, model, effort, tokens, latency, where in Slack it came from, and whether a fallback model answered. 👍 / 👎 clicks get attached to the same trace as a `slack_thumbs` score. If you want the key for evals but don't want to log real traffic, set `SLOPBOT_BRAINTRUST_LOGGING=off`.
+Every check gets logged: the message, the verdict, model, effort, prompt version, word count, tokens, latency, cost, where in Slack it came from, and whether a fallback model answered. The cost is `cost_usd` (exact, from the gateway) or, when that's missing, `cost_usd_est` (from token counts and the prices in [pricing.py](src/slopbot/pricing.py)). 👍 / 👎 clicks get attached to the same trace as a `slack_thumbs` score. If you want the key for evals but don't want to log real traffic, set `SLOPBOT_BRAINTRUST_LOGGING=off`.
 
 ### The dataset
 ```bash
@@ -160,6 +160,18 @@ The candidates (in [evals/models.py](evals/models.py)) cover four labs and a ran
 
 One thing to keep in mind: the judge is Claude, so `tone` and `grounded_reasons` may lean a little toward Claude's style. The accuracy scores don't have that problem, since they're checked in code.
 
+### Simulated traffic
+[scripts/simulate_traffic.py](scripts/simulate_traffic.py) replays about 400 synthetic Slack messages through the production `detect()` call, with simulated 👍 / 👎 clicks and reviewer verdicts, to stage a prompt regression (1.4 flags templated human messages as AI) that you can find from the traces alone. The message category and true label never go into trace metadata. They go to `evals/data/sim_ground_truth.jsonl`, which is gitignored.
+```bash
+uv run python scripts/simulate_traffic.py --dry-run    # fake verdicts, no API calls, nothing written
+uv run python scripts/simulate_traffic.py --limit 20   # a sample, to check the traces
+uv run python scripts/simulate_traffic.py              # the rest
+uv run python scripts/build_golden.py                  # upload "slack-golden-v1" (140 labeled rows)
+SLOPBOT_EVAL_DATASET=slack-golden-v1 SLOPBOT_PROMPT_VERSION=1.5 SLOPBOT_SKIP_JUDGES=1 \
+  uv run python evals/eval_slopbot.py                  # compare prompt versions on it
+uv run python scripts/push_prompt.py                   # "slopbot-detector" playground prompt (1.4)
+```
+
 ## Config
 
 | Variable | Default | |
@@ -178,7 +190,10 @@ One thing to keep in mind: the judge is Claude, so `tone` and `grounded_reasons`
 | `SLOPBOT_GEN_MODEL` | same as `SLOPBOT_MODEL` | writes the fresh AI examples for the dataset |
 | `SLOPBOT_GEN_MODELS` | none | `mixed` (one model per lab) or a comma list, rotated across the AI examples |
 | `SLOPBOT_EVAL_MODELS` | `SLOPBOT_MODEL` | `candidates` or a comma list, one experiment per model |
+| `SLOPBOT_EVAL_DATASET` | `slop-detection-v1` | which Braintrust dataset the eval runs on |
 | `SLOPBOT_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` |
+| `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`, `1.5`) |
+| `SLOPBOT_RELEASE` | none | deploy label logged with every trace (e.g. `2026.11.25`) |
 | `SLOPBOT_FALLBACKS` | on (off with a gateway) | Anthropic's server-side refusal fallback |
 | `SLOPBOT_BRAINTRUST_LOGGING` | on | `off` stops logging real traffic |
 
