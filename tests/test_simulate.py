@@ -142,3 +142,28 @@ def test_dry_run_calls_nothing_and_writes_nothing(tmp_path, monkeypatch, capsys)
     out = capsys.readouterr().out
     assert "Running 20" in out and "False-positive rate" in out
     assert not (tmp_path / "gt.jsonl").exists() and not (tmp_path / "gen.jsonl").exists()
+
+
+def test_attestation_exceptions_match_their_checklist_line(plan):
+    for m in plan:
+        if m.subtype != "attestation":
+            continue
+        lines = m.text.split("\n")
+        for marker, item in (
+            ("day 27", "held for at least 30 days"),
+            ("late pre-clear", "pre-cleared"),
+        ):
+            if marker in m.text:
+                (line,) = [ln for ln in lines if item in ln and not ln.startswith("Exceptions")]
+                assert "exceptions" in line, m.text  # answered "no", not "yes"
+
+
+def test_templated_messages_dont_reuse_one_date_everywhere(plan):
+    import re
+
+    templated = [m.text for m in plan if m.category == "templated_human"]
+    repeats = 0
+    for text in templated:
+        dates = re.findall(r"\b\d{1,2}/\d{1,2}\b", text)
+        repeats += len(dates) != len(set(dates))
+    assert repeats <= len(templated) * 0.05

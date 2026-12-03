@@ -317,8 +317,45 @@ def _fill(rng: random.Random, world: World) -> dict[str, Any]:
     }
 
 
+def _md(rng: random.Random, month_lo: int, day_lo: int, month_hi: int, day_hi: int) -> str:
+    """A random M/D date between two dates (inclusive), as people write them in Slack."""
+    lo, hi = (month_lo, day_lo), (month_hi, day_hi)
+    while True:
+        month, day = rng.randint(month_lo, month_hi), rng.randint(1, 28)
+        if lo <= (month, day) <= hi:
+            return f"{month}/{day}"
+
+
+def _line(rng: random.Random, fill: dict[str, Any]) -> dict[str, Any]:
+    """Values for one line or bullet: the message's systems, tickets, team, client and incident
+    times, plus a fresh date, people, count and amount, so a message doesn't reuse one date or
+    one coworker everywhere."""
+    n1, n2 = rng.sample(FIRST_NAMES, 2)
+    return {
+        **fill,
+        "name": n1,
+        "name2": n2,
+        "n": rng.randint(2, 40),
+        "pct": rng.randint(3, 38),
+        "day": rng.choice(DAYS),
+        "time": rng.choice(("10am", "2pm", "4:30", "noon", "9:15", "3pm")),
+        "date": _md(rng, 11, 9, 11, 27),
+        "amount": rng.choice(
+            (
+                f"${rng.randint(2, 95)},{rng.randint(100, 999)}",
+                f"${rng.randint(1, 9)}.{rng.randint(1, 9)}M",
+                f"${rng.randint(120, 480)}",
+            )
+        ),
+    }
+
+
+def _fmt(rng: random.Random, template: str, fill: dict[str, Any]) -> str:
+    return template.format_map(_line(rng, fill))
+
+
 def _pick(rng: random.Random, pool: Sequence[str], k: int, fill: dict[str, Any]) -> list[str]:
-    return [t.format_map(fill) for t in rng.sample(list(pool), k)]
+    return [_fmt(rng, t, fill) for t in rng.sample(list(pool), k)]
 
 
 def _slip(text: str, rng: random.Random) -> str:
@@ -405,9 +442,9 @@ def standup(rng: random.Random, world: World, ws: str) -> str:
     pool = YESTERDAY + (KESTREL_YESTERDAY if ws == "kestrel-bank" else ())
     yesterday = _pick(rng, pool, rng.randint(1, 3), fill)
     today = _pick(rng, TODAY, rng.randint(1, 3), fill)
-    blocker = rng.choice(BLOCKERS).format_map(fill)
+    blocker = _fmt(rng, rng.choice(BLOCKERS), fill)
     lines = []
-    header = rng.choice(STANDUP_HEADERS).format_map(fill)
+    header = _fmt(rng, rng.choice(STANDUP_HEADERS), fill)
     if header:
         lines.append(header)
     lines.append(ylab)
@@ -441,34 +478,56 @@ ATTESTATION_ITEMS = (
     ("All personal positions were held for at least 30 days", None),
     (
         "I have reported all gifts and entertainment over $250",
-        " (1 item, {gift} dinner with {client}, logged {date})",
+        " (1 item, {gift} dinner with {client}, logged {gift_date})",
     ),
     ("I have not received or passed on MNPI outside approved wall-crossing procedures", None),
     ("My outside business activities are up to date in ComplianceHub", None),
-    ("I completed the annual Market Abuse training on {date}", None),
+    ("I completed the annual Market Abuse training on {train_date}", None),
 )
+PRE_CLEARED, HELD_30_DAYS = 1, 3
+# (exception, the checklist item it's an exception to, if any)
 ATTESTATION_EXCEPTIONS = (
-    "none",
-    "None.",
-    "N/A",
-    "none to report",
-    "1 late pre-clear ({ticket}), self-reported {date}",
-    "sold {n}0 sh {ticker} on day 27 of the 30-day hold, approved by {name} in Compliance "
-    "({ticket})",
+    ("none", None),
+    ("None.", None),
+    ("N/A", None),
+    ("none to report", None),
+    ("1 late pre-clear ({ticket}), self-reported {exc_date}", PRE_CLEARED),
+    (
+        "sold {n}0 sh {ticker} on day 27 of the 30-day hold (hardship exemption), approved by "
+        "{name} in Compliance {exc_date} ({ticket})",
+        HELD_30_DAYS,
+    ),
 )
 
 
 def attestation(rng: random.Random, world: World, ws: str) -> str:
     fill = _fill(rng, world)
     fill["first"] = rng.choice(FIRST_NAMES)
+    # Each date on the form has its own plausible place in the year: training earlier, gifts
+    # and exceptions during the quarter, the signature last.
+    fill["train_date"] = _md(rng, 2, 1, 10, 28)
+    fill["gift_date"] = _md(rng, 10, 1, 11, 14)
+    fill["exc_date"] = _md(rng, 10, 1, 11, 14)
+    fill["sign_date"] = _md(rng, 11, 16, 11, 27)
     style = rng.choice(("check", "yes", "numbered"))
-    k = rng.randint(4, 6)
-    idxs = sorted(rng.sample(range(len(ATTESTATION_ITEMS)), k))  # the form's order
-    lines = [rng.choice(ATTESTATION_TITLES).format_map(fill), ""]
-    for i, idx in enumerate(idxs, 1):
+    exception, excepted_item = rng.choice(ATTESTATION_EXCEPTIONS)
+    idxs = set(rng.sample(range(len(ATTESTATION_ITEMS)), rng.randint(4, 6)))
+    if excepted_item is not None:
+        idxs.add(excepted_item)  # an exception always refers to a line on the form
+    lines = [_fmt(rng, rng.choice(ATTESTATION_TITLES), fill), ""]
+    for i, idx in enumerate(sorted(idxs), 1):  # the form's order
         statement, detail_tpl = ATTESTATION_ITEMS[idx]
-        statement = statement.format_map(fill)
-        detail = detail_tpl.format_map(fill) if detail_tpl and rng.random() < 0.5 else ""
+        statement = _fmt(rng, statement, fill)
+        if idx == excepted_item:  # answered "no", with the reason under Exceptions
+            lines.append(
+                {
+                    "check": f"[ ] {statement} (see exceptions)",
+                    "yes": f"- {statement}: No, see exceptions",
+                    "numbered": f"{i}. {statement} - N (see exceptions)",
+                }[style]
+            )
+            continue
+        detail = _fmt(rng, detail_tpl, fill) if detail_tpl and rng.random() < 0.5 else ""
         if style == "check":
             lines.append(f"[x] {statement}{detail}")
         elif style == "yes":
@@ -476,8 +535,10 @@ def attestation(rng: random.Random, world: World, ws: str) -> str:
         else:
             lines.append(f"{i}. {statement} - Y{detail}")
     lines.append("")
-    lines.append("Exceptions: " + rng.choice(ATTESTATION_EXCEPTIONS).format_map(fill))
-    sign = rng.choice(("Signed: {f}. {last}, {date}/2026", "Attested by {first} {last}, {date}"))
+    lines.append("Exceptions: " + _fmt(rng, exception, fill))
+    sign = rng.choice(
+        ("Signed: {f}. {last}, {sign_date}/2026", "Attested by {first} {last}, {sign_date}")
+    )
     lines.append(sign.format_map({**fill, "f": fill["first"][0]}))
     return "\n".join(lines)
 
@@ -531,9 +592,9 @@ def incident(rng: random.Random, world: World, ws: str) -> str:
             ("summary:", "impact:", "root cause:", "next steps:"),
         )
     )
-    lines = [rng.choice(INCIDENT_TITLES).format_map(fill)]
-    lines.append(f"{labels[0]} {rng.choice(INCIDENT_SUMMARY).format_map(fill)}")
-    lines.append(f"{labels[1]} {rng.choice(INCIDENT_IMPACT).format_map(fill)}")
+    lines = [_fmt(rng, rng.choice(INCIDENT_TITLES), fill)]
+    lines.append(f"{labels[0]} {_fmt(rng, rng.choice(INCIDENT_SUMMARY), fill)}")
+    lines.append(f"{labels[1]} {_fmt(rng, rng.choice(INCIDENT_IMPACT), fill)}")
     if rng.random() < 0.5:
         lines.append(f"{labels[2]} {rng.choice(INCIDENT_ROOT_CAUSE)}")
     lines.append(labels[3])
@@ -560,12 +621,14 @@ WEEKLY_RISKS = (
     "none",
     "{system2} access still pending ({ticket2})",
     "{name} out next week, coverage TBD",
-    "freeze starts {date}, tight for {ticket}",
+    "freeze starts {freeze_date}, tight for {ticket2}",
 )
 
 
 def weekly(rng: random.Random, world: World, ws: str) -> str:
     fill = _fill(rng, world)
+    fill["week_date"] = _md(rng, 11, 13, 11, 20)
+    fill["freeze_date"] = _md(rng, 11, 23, 12, 18)  # after the week being reported
     labels = rng.choice(
         (
             ("Done:", "In progress:", "Risks:", "Next week:"),
@@ -575,19 +638,26 @@ def weekly(rng: random.Random, world: World, ws: str) -> str:
     )
     title = rng.choice(
         (
-            "Weekly status - {team} - w/e {date}",
-            "{team} weekly update ({date})",
+            "Weekly status - {team} - w/e {week_date}",
+            "{team} weekly update ({week_date})",
             "weekly status, {team}",
         )
     )
-    lines = [title.format_map(fill), labels[0]]
+    lines = [_fmt(rng, title, fill), labels[0]]
     lines += ["- " + x for x in _pick(rng, WEEKLY_DONE, rng.randint(2, 3), fill)]
     lines.append(labels[1])
     lines += ["- " + x for x in _pick(rng, WEEKLY_IN_PROGRESS, rng.randint(1, 2), fill)]
     lines.append(labels[2])
-    lines.append("- " + rng.choice(WEEKLY_RISKS).format_map(fill))
+    lines.append("- " + _fmt(rng, rng.choice(WEEKLY_RISKS), fill))
     lines.append(labels[3])
-    lines += ["- " + x for x in _pick(rng, TODAY, rng.randint(1, 2), fill)]
+    # Next week's work is on other tickets than this week's.
+    prefixes = world.ticket_prefixes
+    upcoming = {
+        **fill,
+        "ticket": f"{rng.choice(prefixes)}-{rng.randint(1000, 9999)}",
+        "ticket2": f"{rng.choice(prefixes)}-{rng.randint(1000, 9999)}",
+    }
+    lines += ["- " + x for x in _pick(rng, TODAY, rng.randint(1, 2), upcoming)]
     return "\n".join(lines)
 
 
@@ -731,12 +801,12 @@ def casual(rng: random.Random, world: World, channel: str) -> str:
     pool = own if rng.random() < 0.7 else CASUAL_SOCIAL
     text = rng.choice(pool).format_map(fill)
     if rng.random() < 0.25:
-        second = rng.choice(own + CASUAL_SOCIAL).format_map(fill)
+        second = _fmt(rng, rng.choice(own + CASUAL_SOCIAL), fill)
         if second != text:
             text += "\nalso " + second[:1].lower() + second[1:]
     if word_count(text) < 10 or rng.random() < 0.35:
         joiner = " " if text[-1] in "?!." else rng.choice((". ", "\n", ", "))
-        text += joiner + rng.choice(CASUAL_FOLLOWUPS).format_map(fill)
+        text += joiner + _fmt(rng, rng.choice(CASUAL_FOLLOWUPS), fill)
     if rng.random() < 0.4:
         text = _slip(text, rng)
     return text
