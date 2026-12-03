@@ -166,6 +166,9 @@ One thing to keep in mind: the judge is Claude, so `tone` and `grounded_reasons`
 uv run python scripts/simulate_traffic.py --dry-run    # fake verdicts, no API calls, nothing written
 uv run python scripts/simulate_traffic.py --limit 20   # a sample, to check the traces
 uv run python scripts/simulate_traffic.py              # the rest
+uv run python scripts/build_golden.py                  # upload "slack-golden-v1" (140 labeled rows)
+SLOPBOT_EVAL_DATASET=slack-golden-v1 SLOPBOT_PROMPT_VERSION=1.5 SLOPBOT_SKIP_JUDGES=1 \
+  uv run python evals/eval_slopbot.py                  # compare prompt versions on it
 ```
 
 ## Config
@@ -186,8 +189,9 @@ uv run python scripts/simulate_traffic.py              # the rest
 | `SLOPBOT_GEN_MODEL` | same as `SLOPBOT_MODEL` | writes the fresh AI examples for the dataset |
 | `SLOPBOT_GEN_MODELS` | none | `mixed` (one model per lab) or a comma list, rotated across the AI examples |
 | `SLOPBOT_EVAL_MODELS` | `SLOPBOT_MODEL` | `candidates` or a comma list, one experiment per model |
+| `SLOPBOT_EVAL_DATASET` | `slop-detection-v1` | which Braintrust dataset the eval runs on |
 | `SLOPBOT_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` |
-| `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`) |
+| `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`, `1.5`) |
 | `SLOPBOT_RELEASE` | none | deploy label logged with every trace (e.g. `2026.11.25`) |
 | `SLOPBOT_FALLBACKS` | on (off with a gateway) | Anthropic's server-side refusal fallback |
 | `SLOPBOT_BRAINTRUST_LOGGING` | on | `off` stops logging real traffic |

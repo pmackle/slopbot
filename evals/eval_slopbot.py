@@ -7,8 +7,11 @@
     uv run braintrust eval --no-send-logs evals/eval_slopbot.py  # local file, nothing uploaded
 
 Knobs (env): SLOPBOT_MODEL, SLOPBOT_EVAL_MODELS (comma list, or "candidates" for the list in
-evals/models.py), SLOPBOT_JUDGE_MODEL, SLOPBOT_JUDGE_EFFORT, SLOPBOT_EFFORT, SLOPBOT_TRIALS,
-SLOPBOT_EVAL_CONCURRENCY, SLOPBOT_SKIP_JUDGES=1 (code scorers only).
+evals/models.py), SLOPBOT_EVAL_DATASET (Braintrust dataset name, default slop-detection-v1),
+SLOPBOT_PROMPT_VERSION, SLOPBOT_JUDGE_MODEL, SLOPBOT_JUDGE_EFFORT, SLOPBOT_EFFORT,
+SLOPBOT_TRIALS, SLOPBOT_EVAL_CONCURRENCY, SLOPBOT_SKIP_JUDGES=1 (code scorers only).
+
+The dataset and prompt version go into each experiment's name and metadata.
 
 The judge model stays fixed across a comparison so scores are comparable. Every model in use
 is checked against the gateway's /model/info before anything runs (and before anything costs).
@@ -39,11 +42,13 @@ from slopbot.render import render_text  # noqa: E402
 
 load_dotenv(ROOT / ".env")
 settings = get_settings()
+dataset_name = os.getenv("SLOPBOT_EVAL_DATASET", "").strip() or DATASET_NAME
+local_file = os.getenv("SLOPBOT_EVAL_FILE")
+dataset_label = Path(local_file).stem if local_file else dataset_name
 
 
 def data() -> Any:
-    local = os.getenv("SLOPBOT_EVAL_FILE")
-    if local:
+    if local_file:
         return [
             {
                 "input": r["input"],
@@ -51,9 +56,9 @@ def data() -> Any:
                 "metadata": r.get("metadata", {}),
                 "tags": r.get("tags", []),
             }
-            for r in read_jsonl(local)
+            for r in read_jsonl(local_file)
         ]
-    return init_dataset(**settings.braintrust_target, name=DATASET_NAME)
+    return init_dataset(**settings.braintrust_target, name=dataset_name)
 
 
 def make_task(run_settings: Settings) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
@@ -65,6 +70,8 @@ def make_task(run_settings: Settings) -> Callable[[dict[str, Any], Any], dict[st
         hooks.metadata["served_model"] = result.served_model
         hooks.metadata["fell_back"] = result.fell_back
         hooks.metadata["cost_usd"] = result.cost_usd
+        if result.cost_usd is None:
+            hooks.metadata["cost_usd_est"] = result.cost_usd_est
         return {**result.verdict.model_dump(), "rendered": render_text(result.verdict)}
 
     return task
@@ -101,15 +108,18 @@ for model in models:
         data=data,
         task=make_task(run_settings),
         scores=CODE_SCORERS if skip_judges else ALL_SCORERS,
-        experiment_name=f"{model}-effort-{settings.effort}",
+        experiment_name=(
+            f"{dataset_label}-prompt-{settings.prompt_version}-{model}-effort-{settings.effort}"
+        ),
         metadata={
             "model": model,
             "effort": settings.effort,
+            "prompt_version": settings.prompt_version,
             "fallbacks": settings.fallbacks,
             "judge_model": None if skip_judges else settings.judge_model,
             "judge_effort": None if skip_judges else os.getenv("SLOPBOT_JUDGE_EFFORT", "medium"),
             "via_gateway": settings.uses_gateway,
-            "dataset": os.getenv("SLOPBOT_EVAL_FILE") or DATASET_NAME,
+            "dataset": local_file or dataset_name,
         },
         trial_count=int(os.getenv("SLOPBOT_TRIALS", "1")),
         max_concurrency=int(os.getenv("SLOPBOT_EVAL_CONCURRENCY", "8")),

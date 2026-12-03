@@ -101,11 +101,23 @@ _TEMPLATED_STRUCTURE_BULLET = (
     "Names, ticket numbers, and dates don't offset it: AI tools fill those in from context.\n"
 )
 
+# The last bullet under "Text that leans human" in 1.3.
+_LAST_HUMAN_BULLET = "- Uneven rhythm and structure.\n"
+
+# 1.5 (the fix for 1.4) drops the templated-structure bullet and adds this one under
+# "Text that leans human".
+_WORKPLACE_TEMPLATES_BULLET = (
+    "- Workplace templates (standups, attestations, incident write-ups) filled with concrete "
+    "specifics. Structure alone is not evidence of AI.\n"
+)
+
 DEFAULT_PROMPT_VERSION = "1.3"
 
 PROMPTS: dict[str, str] = {
     "1.3": SYSTEM_PROMPT,
     "1.4": _insert_after(SYSTEM_PROMPT, _LAST_AI_BULLET, _TEMPLATED_STRUCTURE_BULLET),
+    # 1.4 without its templated-structure bullet is exactly 1.3, so 1.5 builds on 1.3.
+    "1.5": _insert_after(SYSTEM_PROMPT, _LAST_HUMAN_BULLET, _WORKPLACE_TEMPLATES_BULLET),
 }
 
 
