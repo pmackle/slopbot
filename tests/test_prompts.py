@@ -16,6 +16,7 @@ PINNED_SHA256 = {
     "1.3": "bd451ba5b31cf31db4b408de7457bd0b5c630093c8a0793a67788f028934b39a",
     "1.4": "2521b437e0fffee64143ac5c0301ba2d53102f28134a0a1272e522d94bcc359b",
     "1.5": "ed2adea36f972a18e9531306a33928c340f91045585b9269f2a7a51e7037495c",
+    "1.6": "6871727368907a93b132a8312f916e63a00b29e218877c88c8b606b1e9ced373",
 }
 
 TEMPLATED_BULLET = (
@@ -73,6 +74,8 @@ def test_prompt_version_from_env(monkeypatch):
     assert get_settings().prompt_version == "1.3"
     monkeypatch.setenv("SLOPBOT_PROMPT_VERSION", "1.4")
     assert get_settings().prompt_version == "1.4"
+    monkeypatch.setenv("SLOPBOT_PROMPT_VERSION", "1.6")
+    assert get_settings().prompt_version == "1.6"
     monkeypatch.setenv("SLOPBOT_PROMPT_VERSION", "2.0")
     with pytest.raises(ConfigError, match="SLOPBOT_PROMPT_VERSION"):
         get_settings()

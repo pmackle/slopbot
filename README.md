@@ -172,6 +172,17 @@ SLOPBOT_EVAL_DATASET=slack-golden-v1 SLOPBOT_PROMPT_VERSION=1.5 SLOPBOT_SKIP_JUD
 uv run python scripts/push_prompt.py                   # "slopbot-detector" playground prompt (1.4)
 ```
 
+### Trading attestation regression
+
+Replay the [synthetic trading attestation cases](evals/data/trading_attestations.jsonl) with the same model and effort on each prompt. The form-only cases expect `unsure`. Their paired cases use the same form with AI-generated free text and expect `ai`. Inspect the verdict reasons to verify that required form fields carry no authorship weight.
+
+```bash
+for version in 1.4 1.5 1.6; do
+  SLOPBOT_EVAL_FILE=evals/data/trading_attestations.jsonl SLOPBOT_PROMPT_VERSION="$version" \
+    SLOPBOT_SKIP_JUDGES=1 uv run braintrust eval --no-send-logs evals/eval_slopbot.py
+done
+```
+
 ## Config
 
 | Variable | Default | |
@@ -192,7 +203,7 @@ uv run python scripts/push_prompt.py                   # "slopbot-detector" play
 | `SLOPBOT_EVAL_MODELS` | `SLOPBOT_MODEL` | `candidates` or a comma list, one experiment per model |
 | `SLOPBOT_EVAL_DATASET` | `slop-detection-v1` | which Braintrust dataset the eval runs on |
 | `SLOPBOT_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` |
-| `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`, `1.5`) |
+| `SLOPBOT_PROMPT_VERSION` | `1.3` | which system prompt in [prompts.py](src/slopbot/prompts.py) to use (`1.3`, `1.4`, `1.5`, `1.6`) |
 | `SLOPBOT_RELEASE` | none | deploy label logged with every trace (e.g. `2026.11.25`) |
 | `SLOPBOT_FALLBACKS` | on (off with a gateway) | Anthropic's server-side refusal fallback |
 | `SLOPBOT_BRAINTRUST_LOGGING` | on | `off` stops logging real traffic |
