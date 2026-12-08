@@ -111,13 +111,28 @@ _WORKPLACE_TEMPLATES_BULLET = (
     "specifics. Structure alone is not evidence of AI.\n"
 )
 
+_ATTESTATION_CALIBRATION = (
+    "- Required personal trading attestation fields are neutral: checkboxes, repeated "
+    "declarations, yes/no answers, standard headings, signatures, and exception fields. "
+    "Give those features no weight in the verdict. Judge any independently written "
+    "free text using the usual authorship signals. If the remaining evidence is insufficient, "
+    'return "unsure".\n'
+)
+
 DEFAULT_PROMPT_VERSION = "1.3"
+
+# 1.4 without its templated-structure bullet is exactly 1.3, so 1.5 builds on 1.3.
+_PROMPT_1_5 = _insert_after(SYSTEM_PROMPT, _LAST_HUMAN_BULLET, _WORKPLACE_TEMPLATES_BULLET)
 
 PROMPTS: dict[str, str] = {
     "1.3": SYSTEM_PROMPT,
     "1.4": _insert_after(SYSTEM_PROMPT, _LAST_AI_BULLET, _TEMPLATED_STRUCTURE_BULLET),
-    # 1.4 without its templated-structure bullet is exactly 1.3, so 1.5 builds on 1.3.
-    "1.5": _insert_after(SYSTEM_PROMPT, _LAST_HUMAN_BULLET, _WORKPLACE_TEMPLATES_BULLET),
+    "1.5": _PROMPT_1_5,
+    "1.6": _insert_after(
+        _PROMPT_1_5,
+        "## Calibration\n",
+        _ATTESTATION_CALIBRATION,
+    ),
 }
 
 
